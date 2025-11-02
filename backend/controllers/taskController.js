@@ -1,3 +1,4 @@
+const sendEmail = require("../utils/sendEmail");
 const Task = require("../models/Task");
 const User = require("../models/User");
 
@@ -73,7 +74,6 @@ const getTasks = async (req, res) => {
     const { status, sortBy } = req.query;
     let filter = {};
     if (status) filter.status = status;
-
     let tasks;
     if (req.user.role == "admin") {
       tasks = await Task.find({ ...filter, createdBy: req.user._id }).populate(
@@ -202,20 +202,74 @@ const createTask = async (req, res) => {
       status: "Pending",
     });
 
+    // =========================
+    // Send email to assigned users
+    // =========================
+    if (assignedTo.length > 0) {
+      const usersToNotify = await User.find({
+        _id: { $in: assignedTo },
+        email: { $exists: true, $ne: "" },
+      });
+
+      for (const user of usersToNotify) {
+        try {
+          await sendEmail({
+  email: user.email,
+  subject: "New Task Assigned",
+  html: `
+    <div style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+      <div style="max-width: 600px; margin: auto; background: #ffffff; padding: 30px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+
+        <p style="color: #555555; font-size: 16px;">Hi ${user.name},</p>
+
+        <p style="color: #555555; font-size: 16px;">
+          You’ve been assigned a new task: <strong>"${task.title}"</strong>.
+        </p>
+
+        <p style="color: #555555; font-size: 16px;">
+          Please review the task in your TaskForge dashboard and get started when ready.
+        </p>
+
+        <p style="text-align: center; margin: 20px 0;">
+          <a href="" 
+             style="background-color: #007BFF; color: #ffffff; padding: 12px 25px; border-radius: 5px; text-decoration: none; font-size: 16px;">
+             View Task
+          </a>
+        </p>
+
+        <p style="color: #555555; font-size: 16px;">
+          Keep up the great work and stay productive! 🚀
+        </p>
+
+        <p style="color: #555555; font-size: 16px;">Best regards,<br><strong>TaskForge Team</strong></p>
+      </div>
+    </div>
+  `,
+});
+
+        } catch (err) {
+          console.error(`Failed to send email to ${user.email}:`, err.message);
+        }
+      }
+    }
+
     res.status(201).json({ message: "Task created successfully", task });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
   }
 };
 
-// =========================
-// Update task
+
 // =========================
 const updateTask = async (req, res) => {
   try {
     const task = await Task.findById(req.params.id);
     if (!task) return res.status(404).json({ message: "Task not found" });
 
+    // Store old assigned users
+    const oldAssigned = task.assignedTo.map(id => id.toString());
+
+    // Update task fields
     task.title = req.body.title || task.title;
     task.description = req.body.description || task.description;
     task.priority = req.body.priority || task.priority;
@@ -233,8 +287,60 @@ const updateTask = async (req, res) => {
       task.assignedTo = req.body.assignedTo;
     }
 
-    const updateTask = await task.save();
-    res.json({ message: "Task updated successfully", updateTask });
+    const updatedTask = await task.save();
+
+    // =========================
+    // Send email to newly assigned users
+    // =========================
+    if (req.body.assignedTo) {
+      const newAssigned = req.body.assignedTo.filter(
+        id => !oldAssigned.includes(id)
+      );
+
+      if (newAssigned.length) {
+        const usersToNotify = await User.find({ _id: { $in: newAssigned } });
+        for (const user of usersToNotify) {
+          if (user?.email) {
+            await sendEmail({
+  email: user.email,
+  subject: "New Task Assigned",
+  html: `
+    <div style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+      <div style="max-width: 600px; margin: auto; background: #ffffff; padding: 30px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+        
+        <p style="color: #555555; font-size: 16px;">Hello ${user.name},</p>
+
+        <p style="color: #555555; font-size: 16px;">
+          You have a new task assigned: <strong>"${task.title}"</strong>.
+        </p>
+
+        <p style="color: #555555; font-size: 16px;">
+          Please review the task details and get started at your earliest convenience.
+        </p>
+
+        <p style="text-align: center; margin: 20px 0;">
+          <a href="" 
+             style="background-color: #007BFF; color: #ffffff; padding: 12px 25px; border-radius: 5px; text-decoration: none; font-size: 16px;">
+             View Task
+          </a>
+        </p>
+
+        <p style="color: #555555; font-size: 16px;">
+          Stay productive and keep up the great work! 💪
+        </p>
+
+        <p style="color: #555555; font-size: 16px;">Best regards,<br><strong>TaskForge Team</strong></p>
+      </div>
+    </div>
+  `,
+});
+
+          }
+        }
+      }
+    }
+
+    res.json({ message: "Task updated successfully", updateTask: updatedTask });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
   }
@@ -286,8 +392,6 @@ const updateTaskStatus = async (req, res) => {
 };
 
 // =========================
-// Update task checklist
-// =========================
 const updateTaskChecklist = async (req, res) => {
   try {
     const { todoChecklist } = req.body;
@@ -303,15 +407,14 @@ const updateTaskChecklist = async (req, res) => {
 
     task.todoChecklist = todoChecklist;
 
-    const completedCount = task.todoChecklist.filter(
-      (item) => item.completed
-    ).length;
+    const completedCount = task.todoChecklist.filter(item => item.completed).length;
     const totalItems = task.todoChecklist.length;
-    task.progress =
-      totalItems > 0 ? Math.round((completedCount / totalItems) * 100) : 0;
+    task.progress = totalItems > 0 ? Math.round((completedCount / totalItems) * 100) : 0;
 
+    let wasCompleted = false;
     if (task.progress === 100) {
       task.status = "Completed";
+      wasCompleted = true;
     } else if (task.progress > 0) {
       task.status = "In Progress";
     } else {
@@ -319,16 +422,66 @@ const updateTaskChecklist = async (req, res) => {
     }
 
     await task.save();
-    const updateTask = await Task.findById(req.params.id).populate(
+
+    const updatedTask = await Task.findById(req.params.id).populate(
       "assignedTo",
       "name email profileImageUrl"
     );
 
-    res.json({ message: "Task checklist updated", task: updateTask });
+    // =========================
+    // Send email to admin/creator if task is completed
+    // =========================
+    if (wasCompleted) {
+      try {
+        // You can either notify all admins or just the task creator
+        const creator = await User.findById(task.createdBy);
+        if (creator?.email) {
+          await sendEmail({
+  email: creator.email,
+  subject: `Task Completed: ${task.title}`,
+  html: `
+    <div style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+      <div style="max-width: 600px; margin: auto; background: #ffffff; padding: 30px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+        
+        <p style="color: #555555; font-size: 16px;">Hello ${creator.name},</p>
+
+        <p style="color: #555555; font-size: 16px;">
+          Great news! The task <strong>"${task.title}"</strong> has just been successfully completed by <strong>${req.user.name}</strong>.
+        </p>
+
+        <p style="color: #555555; font-size: 16px;">
+          You can check the task details, review progress, or provide feedback in your TaskForge dashboard.
+        </p>
+
+        <p style="text-align: center; margin: 20px 0;">
+          <a href="" 
+             style="background-color: #4CAF50; color: #ffffff; padding: 12px 25px; border-radius: 5px; text-decoration: none; font-size: 16px;">
+             View Task
+          </a>
+        </p>
+
+        <p style="color: #555555; font-size: 16px;">
+          Thank you for staying on top of your projects! 🚀
+        </p>
+
+        <p style="color: #555555; font-size: 16px;">Best regards,<br><strong>TaskForge Team</strong></p>
+      </div>
+    </div>
+  `,
+});
+
+        }
+      } catch (err) {
+        console.error("Failed to send completion email to admin/creator:", err.message);
+      }
+    }
+
+    res.json({ message: "Task checklist updated", task: updatedTask });
   } catch (error) {
     res.status(500).json({ message: "Server error", error: error.message });
   }
 };
+
 
 // =========================
 // Dashboard Data

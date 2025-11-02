@@ -50,31 +50,51 @@ app.post("/api/admin/apply", async (req, res) => {
 
   try {
     await sendEmail({
-      to: email, // Send to the applicant
-      subject: "Your Admin Access Request",
-      html: `
+  email: email, // Recipient: applicant requesting admin access
+  subject: "TaskForge Admin Access Request",
+  html: `
+  <div style="font-family: Arial, sans-serif; background-color: #f4f4f4; padding: 20px;">
+    <div style="max-width: 600px; margin: auto; background: #ffffff; padding: 30px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
+      
+      <p style="color: #555555; font-size: 16px;">Hi ${name},</p>
 
-<p>We’ve received your request to become an <strong>admin</strong> on <strong>TaskForge</strong>.</p>
+      <p style="color: #555555; font-size: 16px;">
+        We’ve received your request to gain <strong>admin privileges</strong> on <strong>TaskForge</strong>.
+      </p>
 
-<p>To complete your access, please use the following token during signup:</p>
+      <p style="color: #555555; font-size: 16px;">
+        To complete the signup process and activate your admin access, please use the token below:
+      </p>
 
-<p style="font-size: 1.2rem; font-weight: bold; background: #f0f0f0; padding: 0.5rem; border-radius: 6px;">
-  ${process.env.ADMIN_INVITE_TOKEN}
-</p>
+      <p style="text-align: center; margin: 20px 0;">
+        <span style="background-color: #f0f0f0; color: #333333; padding: 12px 25px; border-radius: 5px; font-size: 16px; font-weight: bold;">
+          ${process.env.ADMIN_INVITE_TOKEN}
+        </span>
+      </p>
 
-<p>Thank you for your interest in contributing to TaskForge 🙌<br />
-We’re excited to have you onboard!</p>
+      <p style="color: #555555; font-size: 16px;">
+        Once your access is activated, you’ll be able to manage tasks, users, and other admin features in TaskForge.
+      </p>
 
-<p style="margin-top: 2rem;">— The TaskForge Team</p>      `,
-    });
+      <p style="color: #555555; font-size: 16px;">
+        We’re excited to have you join our team and contribute to making TaskForge better! 🙌
+      </p>
 
-    res.status(200).json({ message: "Confirmation email sent to applicant." });
-  } catch (error) {
-    console.error(" Failed to send confirmation email:", error);
-    res
-      .status(500)
-      .json({ message: "Failed to send email.", error: error.message });
-  }
+      <p style="color: #555555; font-size: 16px;">Best regards,<br><strong>TaskForge Team</strong></p>
+    </div>
+  </div>
+`,
+});
+
+res.status(200).json({ message: "Confirmation email has been sent to the applicant." });
+} catch (error) {
+  console.error("Error sending confirmation email:", error);
+  res.status(500).json({ 
+    message: "Failed to send the confirmation email.", 
+    error: error.message 
+  });
+}
+
 });
 
 // Start server
